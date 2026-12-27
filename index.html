@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>turtle_bloom.js — by Jimsedric</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     :root {
@@ -361,6 +364,10 @@
     let butterflies = [];
     let particles = [];
 
+    // Smooth wind state for live swaying grass blades
+    let grassBlades = [];
+    let windTime = 0;
+
     // Phase 5: "Vera" rock falling from the sky
     let veraRock = null;
     let rockShockwave = null;
@@ -474,6 +481,7 @@
     function buildGardenScene() {
       const segs = [];
       flowerCenters = [];
+      grassBlades = [];
 
       const groundY = height - 10;
       const scale = Math.max(0.55, Math.min(1.18, Math.min(width, height) / 480));
@@ -489,6 +497,19 @@
         const bladeH = (26 + Math.random() * 52) * scale;
         const lean = (Math.random() - 0.5) * 44 * scale;
         const color = grassColors[i % grassColors.length];
+        const bladeWidth = 1.35 + Math.random() * 0.7;
+
+        grassBlades.push({
+          x: bx,
+          y: groundY,
+          h: bladeH,
+          lean,
+          color,
+          width: bladeWidth,
+          phase: bx * 0.014 + Math.random() * 0.6,
+          gustAmp: 9 + Math.random() * 11,
+          speed: 0.9 + Math.random() * 0.4
+        });
 
         addCurveSegments(
           segs,
@@ -499,7 +520,7 @@
           bx + lean,
           groundY - bladeH,
           7,
-          { color, width: 1.35 + Math.random() * 0.7, glow: 8, phase: 'grass' }
+          { color, width: bladeWidth, glow: 8, phase: 'grass' }
         );
       }
 
@@ -785,7 +806,7 @@
       ctx.stroke();
 
       // Glowing engraved name: "Vera"
-      ctx.font = '700 22px "Segoe UI", system-ui, sans-serif';
+      ctx.font = '700 22px "Cinzel Decorative", Georgia, serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.shadowColor = '#ff79c6';
@@ -804,6 +825,7 @@
      * Draws a single neon segment onto the persistent offscreen trail canvas
      */
     function drawSegmentToTrail(seg) {
+      if (seg.phase === 'grass') return; // Grass is rendered live with smooth wind sway
       trailCtx.save();
       if (seg.additive) {
         trailCtx.globalCompositeOperation = 'lighter';
@@ -818,6 +840,53 @@
       trailCtx.shadowBlur = seg.glow;
       trailCtx.stroke();
       trailCtx.restore();
+    }
+
+    /**
+     * Draws all grass blades with a smooth, rolling wind-wave sway
+     */
+    function updateAndDrawGrass() {
+      if (grassBlades.length === 0) return;
+
+      const totalGrassSegs = grassBlades.length * 7;
+      const drawnRatio = Math.min(1, drawIndex / totalGrassSegs);
+      const visibleCount = Math.ceil(drawnRatio * grassBlades.length);
+
+      if (visibleCount <= 0) return;
+
+      windTime += 0.018;
+      // Gentle rolling gust wave across the meadow
+      const globalGust = Math.sin(windTime * 0.55) * 0.5 + 0.5;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < visibleCount; i++) {
+        const b = grassBlades[i];
+        const bladeGrow = i === visibleCount - 1
+          ? Math.min(1, ((drawIndex - i * 7) / 7))
+          : 1;
+        if (bladeGrow <= 0) continue;
+
+        const sway =
+          Math.sin(windTime * b.speed + b.phase) * b.gustAmp * (0.55 + globalGust * 0.85) +
+          Math.sin(windTime * 0.45 + b.x * 0.004) * 6;
+
+        const curH = b.h * bladeGrow;
+        const tipX = b.x + (b.lean + sway) * bladeGrow;
+        const tipY = b.y - curH + Math.abs(sway) * 0.08 * bladeGrow;
+        const ctrlX = b.x + (b.lean * 0.35 + sway * 0.42) * bladeGrow;
+        const ctrlY = b.y - curH * 0.55;
+
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, tipX, tipY);
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = b.width;
+        ctx.shadowColor = b.color;
+        ctx.shadowBlur = 8;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     /**
@@ -931,6 +1000,7 @@
       }
 
       ctx.drawImage(trailCanvas, 0, 0, width, height);
+      updateAndDrawGrass();
 
       // Glowing virtual turtle cursor/pen tip while tracing
       if (isExecuting && penTip) {
@@ -1072,6 +1142,8 @@
       butterfliesActive = false;
       penTip = null;
       segments = [];
+      grassBlades = [];
+      windTime = 0;
       butterflies = [];
       particles = [];
       veraRock = null;
