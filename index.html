@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>turtle_bloom.js — by Jimsedric</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg-stage: #050508;
+      --bg-terminal: #0d1117;
+      --bg-header: #161b22;
+      --border-dim: #21262d;
+      --text-main: #e6edf3;
+      --text-muted: #7d8590;
+      --neon-pink: #ff2e97;
+      --neon-cyan: #00f0ff;
+      --neon-emerald: #00ff9d;
+      --neon-violet: #b829ff;
+      --neon-gold: #ffd166;
+      --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg-stage);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      overflow: hidden;
+    }
+
+    /* Main Split Layout: ~70% Stage / ~30% Terminal */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    .canvas-stage {
+      position: relative;
+      height: 70%;
+      min-height: 320px;
+      width: 100%;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(88, 28, 135, 0.14) 0%, rgba(5, 5, 8, 0) 48%),
+        radial-gradient(circle at 50% 95%, rgba(0, 255, 157, 0.08) 0%, rgba(5, 5, 8, 0) 45%),
+        #050508;
+      overflow: hidden;
+    }
+
+    canvas#gardenCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Subtle top HUD overlay */
+    .stage-hud {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+    }
+
+    .hud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(13, 17, 23, 0.72);
+      border: 1px solid rgba(48, 54, 61, 0.8);
+      color: #c9d1d9;
+      backdrop-filter: blur(8px);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #484f58;
+      transition: all 0.25s ease;
+    }
+    .status-dot.running {
+      background: var(--neon-cyan);
+      box-shadow: 0 0 10px var(--neon-cyan);
+      animation: pulse 1s infinite ease-in-out;
+    }
+    .status-dot.bloomed {
+      background: var(--neon-emerald);
+      box-shadow: 0 0 10px var(--neon-emerald);
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.6; }
+    }
+
+    /* Bottom Terminal Dock (~30% height) */
+    .terminal-dock {
+      height: 30%;
+      min-height: 195px;
+      width: 100%;
+      background: var(--bg-terminal);
+      border-top: 1px solid var(--border-dim);
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.75);
+      z-index: 10;
+    }
+
+    .terminal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 9px 16px;
+      background: var(--bg-header);
+      border-bottom: 1px solid var(--border-dim);
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .mac-dots {
+      display: flex;
+      gap: 7px;
+    }
+    .mac-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+    }
+    .mac-dot.red { background: #ff5f56; }
+    .mac-dot.yellow { background: #ffbd2e; }
+    .mac-dot.green { background: #27c93f; }
+
+    .term-title {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: #8b949e;
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .speed-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    input[type="range"]#speedSlider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 92px;
+      height: 4px;
+      background: #30363d;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]#speedSlider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--neon-cyan);
+      box-shadow: 0 0 8px var(--neon-cyan);
+      cursor: pointer;
+    }
+
+    .btn-clear {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 6px 14px;
+      border-radius: 7px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .btn-clear:hover {
+      background: #30363d;
+      color: #ffffff;
+    }
+
+    .btn-execute {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 18px;
+      border-radius: 7px;
+      border: none;
+      color: #ffffff;
+      background: linear-gradient(135deg, #ff2e97 0%, #8a2be2 100%);
+      box-shadow: 0 0 18px rgba(255, 46, 151, 0.45);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+    }
+    .btn-execute:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 0 26px rgba(255, 46, 151, 0.72);
+    }
+    .btn-execute:active {
+      transform: translateY(0);
+    }
+
+    /* Scrollable Monospace Console Body */
+    .terminal-logs {
+      flex: 1;
+      padding: 12px 16px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.65;
+      color: #c9d1d9;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .log-entry {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .log-ts { color: #6e7681; margin-right: 8px; }
+    .log-phase { color: #00f0ff; font-weight: 600; }
+    .log-grass { color: #00ff9d; }
+    .log-stem { color: #7ee787; }
+    .log-petal { color: #ff79c6; }
+    .log-butterfly { color: #ffd166; }
+    .log-muted { color: #8b949e; }
+    .log-cmd { color: #d2a8ff; }
+
+    /* Custom subtle scrollbar */
+    .terminal-logs::-webkit-scrollbar { width: 6px; }
+    .terminal-logs::-webkit-scrollbar-track { background: transparent; }
+    .terminal-logs::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Display Stage (~70%) -->
+    <main class="canvas-stage" id="canvasStage">
+      <div class="stage-hud">
+        <div class="hud-pill">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">IDLE // READY</span>
+        </div>
+        <div class="hud-pill" id="phaseText">0% &bull; Waiting for Execute</div>
+      </div>
+      <canvas id="gardenCanvas"></canvas>
+    </main>
+
+    <!-- Bottom Terminal Dock (~30%) -->
+    <section class="terminal-dock">
+      <header class="terminal-header">
+        <div class="header-left">
+          <div class="mac-dots">
+            <span class="mac-dot red"></span>
+            <span class="mac-dot yellow"></span>
+            <span class="mac-dot green"></span>
+          </div>
+          <span class="term-title">turtle_bloom.js — node</span>
+        </div>
+
+        <div class="header-controls">
+          <label class="speed-wrap" for="speedSlider">
+            <span>Speed</span>
+            <input type="range" id="speedSlider" min="1" max="12" value="5" />
+            <span id="speedVal">5x</span>
+          </label>
+          <button class="btn-clear" id="clearBtn">Clear</button>
+          <button class="btn-execute" id="executeBtn">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5v14l11-7z"/>
+            </svg>
+            Execute
+          </button>
+        </div>
+      </header>
+
+      <div class="terminal-logs" id="terminalLogs"></div>
+    </section>
+  </div>
+
+  <script>
+    /**
+     * Digital Turtle Garden Renderer
+     * Multi-phase line-by-line vector animation:
+     *   Phase 1: Glowing curved grass blades
+     *   Phase 2: 3 graceful curved stems & geometric leaves
+     *   Phase 3: Intricate neon flower petals (additive glow) + golden stamens
+     *   Phase 4: Glowing neon butterflies with fluttering wings & particle trails
+     */
+    const canvas = document.getElementById('gardenCanvas');
+    const ctx = canvas.getContext('2d');
+    const stage = document.getElementById('canvasStage');
+
+    const terminalLogs = document.getElementById('terminalLogs');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const phaseText = document.getElementById('phaseText');
+    const speedSlider = document.getElementById('speedSlider');
+    const speedVal = document.getElementById('speedVal');
+    const clearBtn = document.getElementById('clearBtn');
+    const executeBtn = document.getElementById('executeBtn');
+
+    // Offscreen trail layer stores the drawn neon vector strokes permanently
+    const trailCanvas = document.createElement('canvas');
+    const trailCtx = trailCanvas.getContext('2d');
+
+    let dpr = window.devicePixelRatio || 1;
+    let width = 0;
+    let height = 0;
+
+    let segments = [];
+    let drawIndex = 0;
+    let isExecuting = false;
+    let butterfliesActive = false;
+    let rafId = null;
+    let startTime = 0;
+    let loggedPhases = new Set();
+    let penTip = null;
+    let flowerCenters = [];
+
+    // Butterflies & sparkle particles
+    let butterflies = [];
+    let particles = [];
+
+    // Phase 5: "Vera" rock falling from the sky
+    let veraRock = null;
+    let rockShockwave = null;
+    let screenShake = 0;
+
+    /**
+     * Utility: log a timestamped message to the terminal dock
+     */
+    function log(message, cls = 'log-muted') {
+      const elapsed = startTime ? ((performance.now() - startTime) / 1000).toFixed(1).padStart(4, '0') : '00.0';
+      const entry = document.createElement('div');
+      entry.className = `log-entry ${cls}`;
+      entry.innerHTML = `<span class="log-ts">[${elapsed}s]</span>${message}`;
+      terminalLogs.appendChild(entry);
+      terminalLogs.scrollTop = terminalLogs.scrollHeight;
+    }
+
+    /**
+     * Helper to push a smooth quadratic curve as turtle-style line segments
+     */
+    function addCurveSegments(target, x0, y0, cx, cy, x1, y1, steps, style) {
+      let prevX = x0;
+      let prevY = y0;
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const inv = 1 - t;
+        const x = inv * inv * x0 + 2 * inv * t * cx + t * t * x1;
+        const y = inv * inv * y0 + 2 * inv * t * cy + t * t * y1;
+        target.push({
+          x1: prevX,
+          y1: prevY,
+          x2: x,
+          y2: y,
+          color: style.color,
+          width: style.width,
+          glow: style.glow,
+          phase: style.phase,
+          additive: style.additive || false
+        });
+        prevX = x;
+        prevY = y;
+      }
+    }
+
+    /**
+     * Helper to generate a glowing neon flower head using virtual turtle arcs
+     */
+    function addTurtleFlower(target, centerX, centerY, config) {
+      const { petals, radius, extent, turnAngle, startHue, hueStep, scale, phaseName } = config;
+      let hue = startHue;
+
+      for (let i = 0; i < petals; i++) {
+        let x = centerX;
+        let y = centerY;
+        let angle = -90 + i * (360 / petals) + (turnAngle || 0);
+        const color = `hsl(${hue % 360}, 100%, 62%)`;
+
+        // Trace two mirrored arcs to form a classic geometric digital petal loop
+        for (let side = 0; side < 2; side++) {
+          const arcSteps = 10;
+          const stepAngle = extent / arcSteps;
+          const stepLen = (2 * Math.PI * (radius * scale) * (extent / 360)) / arcSteps;
+
+          for (let s = 0; s < arcSteps; s++) {
+            const rad = (angle * Math.PI) / 180;
+            const nx = x + Math.cos(rad) * stepLen;
+            const ny = y + Math.sin(rad) * stepLen;
+            target.push({
+              x1: x,
+              y1: y,
+              x2: nx,
+              y2: ny,
+              color,
+              width: 1.35,
+              glow: 15,
+              phase: phaseName,
+              additive: true
+            });
+            x = nx;
+            y = ny;
+            angle -= stepAngle;
+          }
+          angle -= 180 - extent;
+        }
+        hue += hueStep;
+      }
+
+      // Glowing stamen center rings
+      const stamenRadius = radius * scale * 0.24;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const sx = centerX + Math.cos(a) * stamenRadius;
+        const sy = centerY + Math.sin(a) * stamenRadius;
+        target.push({
+          x1: centerX,
+          y1: centerY,
+          x2: sx,
+          y2: sy,
+          color: '#ffd166',
+          width: 1.8,
+          glow: 16,
+          phase: phaseName,
+          additive: true
+        });
+      }
+    }
+
+    /**
+     * Build the complete 4-phase garden segment queue scaled to the current canvas
+     */
+    function buildGardenScene() {
+      const segs = [];
+      flowerCenters = [];
+
+      const groundY = height - 10;
+      const scale = Math.max(0.55, Math.min(1.18, Math.min(width, height) / 480));
+
+      // -------------------------------------------------------------
+      // PHASE 1: Grass Blades across the bottom
+      // -------------------------------------------------------------
+      const bladeCount = Math.min(85, Math.max(40, Math.floor(width / 15)));
+      const grassColors = ['#00ff9d', '#00e676', '#1de9b6', '#69f0ae', '#00c853'];
+
+      for (let i = 0; i < bladeCount; i++) {
+        const bx = (i / (bladeCount - 1)) * width + (Math.random() - 0.5) * 14;
+        const bladeH = (26 + Math.random() * 52) * scale;
+        const lean = (Math.random() - 0.5) * 44 * scale;
+        const color = grassColors[i % grassColors.length];
+
+        addCurveSegments(
+          segs,
+          bx,
+          groundY,
+          bx + lean * 0.35,
+          groundY - bladeH * 0.55,
+          bx + lean,
+          groundY - bladeH,
+          7,
+          { color, width: 1.35 + Math.random() * 0.7, glow: 8, phase: 'grass' }
+        );
+      }
+
+      // -------------------------------------------------------------
+      // PHASE 2: 3 Graceful Stems & Glowing Geometric Leaves
+      // -------------------------------------------------------------
+      const cx = width / 2;
+      const stems = [
+        // Central tall flower
+        {
+          x0: cx, y0: groundY,
+          cx: cx + 18 * scale, cy: groundY - 150 * scale,
+          x1: cx, y1: groundY - 255 * scale,
+          flower: { petals: 24, radius: 66, extent: 86, startHue: 295, hueStep: 4.5, turnAngle: 0 }
+        },
+        // Left flanking flower
+        {
+          x0: cx - 14 * scale, y0: groundY,
+          cx: cx - 95 * scale, cy: groundY - 115 * scale,
+          x1: cx - 135 * scale, y1: groundY - 190 * scale,
+          flower: { petals: 18, radius: 50, extent: 82, startHue: 175, hueStep: 5.5, turnAngle: 15 }
+        },
+        // Right flanking flower
+        {
+          x0: cx + 14 * scale, y0: groundY,
+          cx: cx + 95 * scale, cy: groundY - 120 * scale,
+          x1: cx + 135 * scale, y1: groundY - 198 * scale,
+          flower: { petals: 18, radius: 52, extent: 84, startHue: 330, hueStep: 4.8, turnAngle: -10 }
+        }
+      ];
+
+      stems.forEach((stem, idx) => {
+        // Draw stem upward
+        addCurveSegments(
+          segs,
+          stem.x0, stem.y0,
+          stem.cx, stem.cy,
+          stem.x1, stem.y1,
+          20,
+          { color: '#00ff9d', width: 2.3 * Math.max(0.8, scale), glow: 10, phase: 'stem' }
+        );
+
+        // Add two branching leaves along each stem
+        const leafPositions = [0.42, 0.65];
+        leafPositions.forEach((t, lIdx) => {
+          const inv = 1 - t;
+          const lx = inv * inv * stem.x0 + 2 * inv * t * stem.cx + t * t * stem.x1;
+          const ly = inv * inv * stem.y0 + 2 * inv * t * stem.cy + t * t * stem.y1;
+          const dir = (idx + lIdx) % 2 === 0 ? -1 : 1;
+          const len = (38 + lIdx * 10) * scale;
+
+          // Upper leaf edge
+          addCurveSegments(
+            segs,
+            lx, ly,
+            lx + dir * len * 0.5, ly - len * 0.55,
+            lx + dir * len, ly - len * 0.15,
+            8,
+            { color: '#1de9b6', width: 1.5, glow: 9, phase: 'stem' }
+          );
+          // Lower leaf edge back to stem
+          addCurveSegments(
+            segs,
+            lx + dir * len, ly - len * 0.15,
+            lx + dir * len * 0.45, ly + len * 0.15,
+            lx, ly,
+            8,
+            { color: '#00e676', width: 1.5, glow: 9, phase: 'stem' }
+          );
+        });
+
+        flowerCenters.push({ x: stem.x1, y: stem.y1, ...stem.flower });
+      });
+
+      // -------------------------------------------------------------
+      // PHASE 3: Intricate Geometric Neon Petals
+      // -------------------------------------------------------------
+      flowerCenters.forEach((fc) => {
+        addTurtleFlower(segs, fc.x, fc.y, {
+          petals: fc.petals,
+          radius: fc.radius,
+          extent: fc.extent,
+          turnAngle: fc.turnAngle,
+          startHue: fc.startHue,
+          hueStep: fc.hueStep,
+          scale,
+          phaseName: 'petal'
+        });
+      });
+
+      return segs;
+    }
+
+    /**
+     * Spawn 4 glowing neon butterflies orbiting around the bloomed flowers
+     */
+    function spawnButterflies() {
+      butterflies = [];
+      particles = [];
+      const colors = ['#00f0ff', '#ff2e97', '#ffd166', '#b829ff'];
+
+      for (let i = 0; i < 4; i++) {
+        const anchor = flowerCenters[i % flowerCenters.length] || { x: width / 2, y: height / 2 };
+        butterflies.push({
+          anchorX: anchor.x,
+          anchorY: anchor.y - 25,
+          t: (i * Math.PI) / 2,
+          speed: 0.016 + Math.random() * 0.01,
+          ampX: 70 + Math.random() * 55,
+          ampY: 36 + Math.random() * 28,
+          wingPhase: Math.random() * Math.PI * 2,
+          color: colors[i % colors.length],
+          size: 8 + Math.random() * 4,
+          x: anchor.x,
+          y: anchor.y
+        });
+      }
+      butterfliesActive = true;
+    }
+
+    /**
+     * Phase 5: Spawn the "Vera" meteor rock falling diagonally from the sky
+     * toward the bottom-right corner of the canvas.
+     */
+    function spawnVeraRock() {
+      const targetX = Math.max(width - 115, width * 0.72);
+      const targetY = height - 38;
+      veraRock = {
+        x: targetX + Math.min(260, width * 0.25),
+        y: -90,
+        startX: targetX + Math.min(260, width * 0.25),
+        startY: -90,
+        targetX,
+        targetY,
+        progress: 0,
+        duration: 1.05, // seconds to fall
+        rotation: -0.65,
+        landed: false,
+        glowPulse: 0,
+        width: 112,
+        height: 58,
+        // Polygon vertices for a sculpted rock silhouette
+        points: [
+          { x: -56, y: 18 },
+          { x: -46, y: -12 },
+          { x: -16, y: -30 },
+          { x: 24, y: -26 },
+          { x: 52, y: -6 },
+          { x: 56, y: 20 },
+          { x: 22, y: 26 },
+          { x: -24, y: 26 }
+        ]
+      };
+      rockShockwave = null;
+      log('[INFO] Incoming meteor rock detected...', 'log-butterfly');
+    }
+
+    /**
+     * Trigger dust burst, sparks, shockwave ring, and gentle screen shake on landing
+     */
+    function triggerRockImpact(x, y) {
+      screenShake = 7;
+      rockShockwave = { x, y: y + 20, radius: 12, maxRadius: 125, alpha: 0.9 };
+
+      const sparkColors = ['#ffd166', '#ff79c6', '#00f0ff', '#00ff9d', '#ffffff'];
+      for (let i = 0; i < 34; i++) {
+        const angle = -Math.PI + Math.random() * Math.PI; // upward arc
+        const speed = 1.4 + Math.random() * 4.2;
+        particles.push({
+          x: x + (Math.random() - 0.5) * 44,
+          y: y + 16,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 0.8,
+          life: 0.9 + Math.random() * 0.4,
+          size: 2.0 + Math.random() * 2.6,
+          color: sparkColors[i % sparkColors.length]
+        });
+      }
+      log("[SUCCESS] 'Vera' landed at bottom-right.", 'log-grass');
+    }
+
+    /**
+     * Draws the falling or landed "Vera" rock, fiery stardust trail, and shockwave
+     */
+    function updateAndDrawVeraRock() {
+      if (!veraRock) return;
+
+      if (!veraRock.landed) {
+        // Ease-in quadratic gravity fall
+        veraRock.progress = Math.min(1, veraRock.progress + 1 / (60 * veraRock.duration));
+        const ease = veraRock.progress * veraRock.progress;
+        veraRock.x = veraRock.startX + (veraRock.targetX - veraRock.startX) * ease;
+        veraRock.y = veraRock.startY + (veraRock.targetY - veraRock.startY) * ease;
+        veraRock.rotation = -0.65 * (1 - ease);
+
+        // Emit fiery / neon stardust trail behind the falling rock
+        for (let i = 0; i < 3; i++) {
+          particles.push({
+            x: veraRock.x + 14 + (Math.random() - 0.5) * 26,
+            y: veraRock.y - 12 + (Math.random() - 0.5) * 18,
+            vx: 0.8 + Math.random() * 1.4,
+            vy: -1.2 - Math.random() * 1.6,
+            life: 0.75 + Math.random() * 0.35,
+            size: 2.4 + Math.random() * 3.0,
+            color: i === 0 ? '#ffd166' : i === 1 ? '#ff2e97' : '#00f0ff'
+          });
+        }
+
+        if (veraRock.progress >= 1) {
+          veraRock.landed = true;
+          veraRock.rotation = 0;
+          triggerRockImpact(veraRock.x, veraRock.y);
+        }
+      } else {
+        veraRock.glowPulse += 0.04;
+      }
+
+      // Draw expanding shockwave ring on ground impact
+      if (rockShockwave) {
+        rockShockwave.radius += 3.8;
+        rockShockwave.alpha -= 0.022;
+        if (rockShockwave.alpha <= 0) {
+          rockShockwave = null;
+        } else {
+          ctx.save();
+          ctx.globalAlpha = rockShockwave.alpha;
+          ctx.strokeStyle = '#00f0ff';
+          ctx.lineWidth = 2;
+          ctx.shadowColor = '#00f0ff';
+          ctx.shadowBlur = 14;
+          ctx.beginPath();
+          ctx.ellipse(
+            rockShockwave.x,
+            rockShockwave.y,
+            rockShockwave.radius,
+            rockShockwave.radius * 0.24,
+            0,
+            0,
+            Math.PI * 2
+          );
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Draw the carved glowing rock body
+      ctx.save();
+      ctx.translate(veraRock.x, veraRock.y);
+      ctx.rotate(veraRock.rotation);
+
+      // Build rock polygon path
+      ctx.beginPath();
+      veraRock.points.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.closePath();
+
+      // Dark slate gradient fill with glowing cyan/violet rim
+      const grad = ctx.createLinearGradient(-45, -30, 45, 28);
+      grad.addColorStop(0, '#1e2430');
+      grad.addColorStop(0.55, '#11151c');
+      grad.addColorStop(1, '#090b10');
+      ctx.fillStyle = grad;
+      ctx.shadowColor = veraRock.landed ? '#00f0ff' : '#ff2e97';
+      ctx.shadowBlur = veraRock.landed ? 16 + Math.sin(veraRock.glowPulse) * 5 : 26;
+      ctx.fill();
+
+      ctx.strokeStyle = veraRock.landed ? '#00f0ff' : '#ffd166';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Subtle inner facet cracks
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-42, -10);
+      ctx.lineTo(-10, -14);
+      ctx.lineTo(18, -22);
+      ctx.moveTo(-26, 22);
+      ctx.lineTo(-8, 12);
+      ctx.stroke();
+
+      // Glowing engraved name: "Vera"
+      ctx.font = '700 22px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = '#ff79c6';
+      ctx.shadowBlur = 14 + (veraRock.landed ? Math.sin(veraRock.glowPulse) * 4 : 0);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('Vera', 0, 2);
+
+      ctx.strokeStyle = '#ff79c6';
+      ctx.lineWidth = 0.7;
+      ctx.strokeText('Vera', 0, 2);
+
+      ctx.restore();
+    }
+
+    /**
+     * Draws a single neon segment onto the persistent offscreen trail canvas
+     */
+    function drawSegmentToTrail(seg) {
+      trailCtx.save();
+      if (seg.additive) {
+        trailCtx.globalCompositeOperation = 'lighter';
+      }
+      trailCtx.beginPath();
+      trailCtx.moveTo(seg.x1, seg.y1);
+      trailCtx.lineTo(seg.x2, seg.y2);
+      trailCtx.strokeStyle = seg.color;
+      trailCtx.lineWidth = seg.width;
+      trailCtx.lineCap = 'round';
+      trailCtx.shadowColor = seg.color;
+      trailCtx.shadowBlur = seg.glow;
+      trailCtx.stroke();
+      trailCtx.restore();
+    }
+
+    /**
+     * Draws an animated geometric glowing butterfly + spawns sparkling particles
+     */
+    function updateAndDrawButterflies() {
+      if (!butterfliesActive) return;
+
+      // Update & draw sparkling trail particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.024;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Update & draw butterflies in figure-8 paths
+      butterflies.forEach((b) => {
+        const prevX = b.x;
+        const prevY = b.y;
+        b.t += b.speed;
+        b.wingPhase += 0.28;
+
+        b.x = b.anchorX + Math.sin(b.t) * b.ampX;
+        b.y = b.anchorY + Math.sin(b.t * 2) * b.ampY;
+
+        const heading = Math.atan2(b.y - prevY, b.x - prevX);
+        const wingFlap = 0.25 + Math.abs(Math.sin(b.wingPhase)) * 0.95;
+
+        // Emit faint sparkle trail
+        if (Math.random() < 0.45) {
+          particles.push({
+            x: b.x + (Math.random() - 0.5) * 4,
+            y: b.y + (Math.random() - 0.5) * 4,
+            vx: (Math.random() - 0.5) * 0.5,
+            vy: (Math.random() - 0.5) * 0.5 + 0.15,
+            life: 0.9,
+            size: 2.2,
+            color: b.color
+          });
+        }
+
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(heading + Math.PI / 2);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = b.color;
+        ctx.fillStyle = b.color;
+        ctx.shadowColor = b.color;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 1.4;
+
+        // Left & Right upper geometric wings
+        [-1, 1].forEach((side) => {
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(
+            side * b.size * 1.5 * wingFlap,
+            -b.size * 1.1,
+            side * b.size * 1.15 * wingFlap,
+            b.size * 0.2
+          );
+          ctx.quadraticCurveTo(
+            side * b.size * 1.0 * wingFlap,
+            b.size * 1.15,
+            0,
+            b.size * 0.45
+          );
+          ctx.stroke();
+          ctx.globalAlpha = 0.22;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        });
+
+        // Glowing tiny body
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 1.3, 4.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    /**
+     * Composites the offscreen trail canvas, active pen tip, and butterflies
+     */
+    function renderFrame() {
+      ctx.clearRect(0, 0, width, height);
+
+      ctx.save();
+      if (screenShake > 0.15) {
+        const sx = (Math.random() - 0.5) * screenShake;
+        const sy = (Math.random() - 0.5) * screenShake;
+        ctx.translate(sx, sy);
+        screenShake *= 0.86;
+      } else {
+        screenShake = 0;
+      }
+
+      ctx.drawImage(trailCanvas, 0, 0, width, height);
+
+      // Glowing virtual turtle cursor/pen tip while tracing
+      if (isExecuting && penTip) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(penTip.x, penTip.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = penTip.color;
+        ctx.shadowBlur = 18;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(penTip.x, penTip.y, 8, 0, Math.PI * 2);
+        ctx.strokeStyle = penTip.color;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      updateAndDrawButterflies();
+      updateAndDrawVeraRock();
+      ctx.restore();
+    }
+
+    /**
+     * Main animation loop
+     */
+    function animate() {
+      if (isExecuting) {
+        const batch = Math.max(1, parseInt(speedSlider.value, 10) * 2);
+        for (let i = 0; i < batch; i++) {
+          if (drawIndex >= segments.length) {
+            isExecuting = false;
+            penTip = null;
+            if (!loggedPhases.has('butterfly')) {
+              loggedPhases.add('butterfly');
+              log('Phase 4: Spawning glowing butterflies...', 'log-butterfly');
+              spawnButterflies();
+            }
+            if (!loggedPhases.has('vera_rock')) {
+              loggedPhases.add('vera_rock');
+              log('Phase 5: Launching "Vera" rock from the sky...', 'log-phase');
+              spawnVeraRock();
+            }
+            statusDot.className = 'status-dot bloomed';
+            statusText.textContent = 'BLOOMED // LIVE GARDEN';
+            phaseText.textContent = '100% • Butterflies & Vera landed';
+            log('Render complete. Garden simulation active.', 'log-phase');
+            break;
+          }
+
+          const seg = segments[drawIndex];
+          drawSegmentToTrail(seg);
+          penTip = { x: seg.x2, y: seg.y2, color: seg.color };
+
+          // Log phase transitions once
+          if (!loggedPhases.has(seg.phase)) {
+            loggedPhases.add(seg.phase);
+            if (seg.phase === 'grass') {
+              log('Phase 1: Tracing grass blades...', 'log-grass');
+              statusText.textContent = 'PHASE 1 // GRASS';
+            } else if (seg.phase === 'stem') {
+              log('Phase 2: Growing main stems & leaves...', 'log-stem');
+              statusText.textContent = 'PHASE 2 // STEMS & LEAVES';
+            } else if (seg.phase === 'petal') {
+              log('Phase 3: Rendering geometric neon petals...', 'log-petal');
+              statusText.textContent = 'PHASE 3 // NEON PETALS';
+            }
+          }
+
+          drawIndex++;
+        }
+
+        if (segments.length > 0 && isExecuting) {
+          const pct = Math.min(99, Math.round((drawIndex / segments.length) * 100));
+          phaseText.textContent = `${pct}% • ${drawIndex} / ${segments.length} vectors`;
+        }
+      }
+
+      renderFrame();
+
+      if (isExecuting || butterfliesActive) {
+        rafId = requestAnimationFrame(animate);
+      } else {
+        rafId = null;
+      }
+    }
+
+    /**
+     * Resize handler keeping high-DPI crispness
+     */
+    function resizeCanvas() {
+      const rect = stage.getBoundingClientRect();
+      dpr = window.devicePixelRatio || 1;
+      width = rect.width;
+      height = rect.height;
+
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      trailCanvas.width = Math.floor(width * dpr);
+      trailCanvas.height = Math.floor(height * dpr);
+      trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Re-draw already completed vectors if resized mid-show or after bloom
+      if (segments.length > 0 && drawIndex > 0) {
+        const progressRatio = drawIndex / segments.length;
+        segments = buildGardenScene();
+        const newIndex = Math.min(segments.length, Math.floor(progressRatio * segments.length));
+        trailCtx.clearRect(0, 0, width, height);
+        for (let i = 0; i < newIndex; i++) {
+          drawSegmentToTrail(segments[i]);
+        }
+        drawIndex = newIndex;
+        renderFrame();
+      }
+
+      // Keep landed rock anchored at bottom-right on resize
+      if (veraRock) {
+        veraRock.targetX = Math.max(width - 115, width * 0.72);
+        veraRock.targetY = height - 38;
+        if (veraRock.landed) {
+          veraRock.x = veraRock.targetX;
+          veraRock.y = veraRock.targetY;
+        }
+      }
+    }
+
+    /**
+     * Clear canvas & reset state
+     */
+    function resetGarden(printLog = true) {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      isExecuting = false;
+      butterfliesActive = false;
+      penTip = null;
+      segments = [];
+      butterflies = [];
+      particles = [];
+      veraRock = null;
+      rockShockwave = null;
+      screenShake = 0;
+      drawIndex = 0;
+      loggedPhases.clear();
+
+      trailCtx.clearRect(0, 0, width, height);
+      ctx.clearRect(0, 0, width, height);
+
+      statusDot.className = 'status-dot';
+      statusText.textContent = 'IDLE // READY';
+      phaseText.textContent = '0% • Waiting for Execute';
+
+      if (printLog) {
+        log('Canvas cleared. Ready to execute.', 'log-muted');
+      }
+    }
+
+    /**
+     * Execute the full 4-phase garden animation
+     */
+    function executeGarden() {
+      resetGarden(false);
+      startTime = performance.now();
+      terminalLogs.innerHTML = '';
+
+      log('> node turtle_bloom.js', 'log-cmd');
+      log('Initializing canvas & virtual turtle engine...', 'log-muted');
+
+      segments = buildGardenScene();
+      isExecuting = true;
+      statusDot.className = 'status-dot running';
+      statusText.textContent = 'EXECUTING...';
+
+      rafId = requestAnimationFrame(animate);
+    }
+
+    // Event listeners
+    executeBtn.addEventListener('click', executeGarden);
+    clearBtn.addEventListener('click', () => resetGarden(true));
+    speedSlider.addEventListener('input', () => {
+      speedVal.textContent = `${speedSlider.value}x`;
+    });
+    window.addEventListener('resize', resizeCanvas);
+
+    // Boot
+    window.addEventListener('load', () => {
+      resizeCanvas();
+      log('Terminal ready. Click "Execute" to render the neon digital garden.', 'log-muted');
+    });
+  </script>
+</body>
+</html>
